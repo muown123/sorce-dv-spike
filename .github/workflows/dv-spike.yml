@@ -1,0 +1,291 @@
+# Sorce 自研内核 B 路最小 spike — GitHub Actions workflow 草案
+#
+# ⚠️ 独立 spike 仓专用：不要放进主仓库（Sorceplayer），不进主包流水线、不打包。
+#    独立 spike 仓布局（真要跑时按此建仓，本草案本身不建仓、不触发）：
+#
+#      <spike-repo>/                       # 独立仓根目录
+#      ├── build-mpvkit-dv.sh              # 构建脚本放仓根（SCRIPT 指向它）
+#      ├── .github/
+#      │   └── workflows/
+#      │       └── dv-spike.yml            # 本文件放这里
+#      └── .dv-build/                      # 运行时生成（prefix/src/logs），勿提交
+#                                          # 建议 spike 仓 .gitignore 加 .dv-build/
+#
+#    私有仓 macOS 分钟 10 倍计价：只许 workflow_dispatch 手动触发，
+#    无 push / pull_request / schedule 自动触发。
+#
+# 默认行为：手动触发 mode 默认 dry-run —— 只验脚本语法、self-test、打印计划
+#   与次级依赖说明；不下载源码、不装工具、不恢复 cache、不编译。
+#   （workflow 会在 runner 上建 .dv-build/logs/ 存步骤日志供上传，
+#     这是 runner 本地日志，不下载、不编译、不回写仓库。）
+# 真编：mode 选 build 才设 SORCE_DV_BUILD=1。脚本内校验和占位
+#   （FFmpeg sha256 / 各 EXPECTED commit）与次级依赖预置未补齐前，
+#   build 预期 fail-fast —— 这是预期门，不是 workflow 坏了。
+#
+# 工具钉版现状（2026-12-23 核定）：
+#   - runner macos-15，默认 Xcode 16.4，镜像另装有 Xcode 26.3；
+#     本 workflow 显式 pin 到 26.3（见 pin step），缺失 fail-fast，
+#     不许悄悄退回默认 16.4 继续跑。
+#   - meson==1.13.0（2026-12-20 PyPI 发布）经 pip 钉版装进独立 venv。
+#   - ninja / pkg-config 经 brew 安装：brew 无通用版本钉版语法
+#     （只有存在 versioned formula 时才能 formula@版本，ninja/pkg-config
+#     无此形式；钉 homebrew-core commit 脆弱且不受支持），故此处不假装钉版，
+#     改为回显实际版本进日志留证；首次真编成功后记录版本，
+#     再决定是否 vendoring / 换可钉版渠道。
+#   - cargo-c 用 cargo install --locked：--locked 只锁 cargo-c 自身的
+#     依赖图（其 Cargo.lock），不锁 cargo-c 本体版本（取运行时最新），
+#     故同样回显实际版本；首次验证通过后应补 --version <已验证版本>。
+#   - Rust 工具链本体未钉（用 runner 预置 rustup 默认 toolchain），
+#     只加 target 并回显 rustc/cargo 版本；钉 toolchain 待首次真编后定。
+name: sorce-dv-spike
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run=只验脚本与计划（默认）；build=真编最小链（烧 macOS 分钟）"
+        type: choice
+        options: [dry-run, build]
+        default: dry-run
+        required: true
+      upload_artifacts:
+        description: "build 成功后是否上传 prefix 产物（体积大，默认不传）"
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+
+# 同一时间只跑一个 spike，避免两份 cache 互相覆盖；不自动取消正在真编的
+concurrency:
+  group: sorce-dv-spike
+  cancel-in-progress: false
+
+env:
+  # 独立 spike 仓布局：脚本在仓根，workflow 在 .github/workflows/
+  SCRIPT: ./build-mpvkit-dv.sh
+  # 构建目录与脚本默认一致（仓根 .dv-build）；cache / 日志路径与之对齐
+  SORCE_DV_WORK: ${{ github.workspace }}/.dv-build
+  # Xcode pin：macos-15 默认 16.4，必须显式切到 26.3
+  XCODE_APP: /Applications/Xcode_26.3.app
+  XCODE_VERSION: "26.3"
+  # meson pin：PyPI 1.13.0（2026-12-20）
+  MESON_VERSION: "1.13.0"
+  RUST_TARGET: aarch64-apple-ios
+
+jobs:
+  dv-spike:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Checkout（独立 spike 仓；主仓库 Sorceplayer 勿用）
+        uses: actions/checkout@v4
+
+      - name: 校验 spike 仓布局 + 建日志目录
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .dv-build/logs
+          if [ ! -f "${SCRIPT}" ]; then
+            echo "::error::找不到 ${SCRIPT}。独立 spike 仓布局应为：build-mpvkit-dv.sh 放仓根，dv-spike.yml 放 .github/workflows/。不要把本 workflow 放进主仓库 Sorceplayer。"
+            ls -la
+            exit 1
+          fi
+          echo "mode=${{ inputs.mode }}"
+          echo "script=${SCRIPT}（仓根）workflow=.github/workflows/dv-spike.yml"
+
+      - name: Pin Xcode 26.3（缺失 fail-fast，不退回默认 16.4）
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "切换前默认 Xcode："
+            xcode-select -p || true
+            xcodebuild -version || true
+            if [ ! -d "${XCODE_APP}" ]; then
+              echo "::error::runner 上缺失 ${XCODE_APP}（macos-15 默认 Xcode 16.4，预期另装 26.3）。拒绝退回默认版本继续跑；先核对 runner 镜像的 Xcode 清单再改 pin。"
+              ls -d /Applications/Xcode*.app 2>/dev/null || echo "（/Applications 下未见 Xcode*.app）"
+              exit 1
+            fi
+            sudo xcode-select -s "${XCODE_APP}"
+            echo "切换后："
+            xcode-select -p
+            xcodebuild -version
+            if ! xcodebuild -version | head -n1 | grep -qx "Xcode ${XCODE_VERSION}"; then
+              echo "::error::xcode-select 后版本不是 Xcode ${XCODE_VERSION}，fail-fast。"
+              exit 1
+            fi
+            echo "iphoneos SDK：$(xcrun --sdk iphoneos --show-sdk-path)"
+            echo "iphoneos SDK 版本：$(xcrun --sdk iphoneos --show-sdk-version)"
+            uname -m
+          } 2>&1 | tee .dv-build/logs/environment.log
+
+      - name: 脚本语法 + LGPL 断言自测（dry-run/build 都先跑）
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            bash -n "${SCRIPT}"
+            bash "${SCRIPT}" self-test
+            bash -n "$(dirname "${SCRIPT}")/build-deps.sh"
+            bash "$(dirname "${SCRIPT}")/build-deps.sh" self-test
+            bash "$(dirname "${SCRIPT}")/build-deps.sh" plan
+          } 2>&1 | tee .dv-build/logs/self-test.log
+
+      - name: 打印 spike 计划（dry-run 本体；build 也先留证）
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            bash "${SCRIPT}" plan
+            bash "${SCRIPT}" host-skeleton
+          } 2>&1 | tee .dv-build/logs/plan.log
+
+      # cache key 必须在 Xcode pin 之后生成：脚本 cache-key 内含
+      # xcodebuild 版本，切到 26.3 后 key 才对应该工具链。
+      # 基础 key 由脚本生成（钉版/flags 的单一事实源，yml 不手写那部分）；
+      # yml 只追加自己钉的工具版本（meson/Xcode），改 pin 即失效旧 cache。
+      - name: 生成 cache key（脚本生成基础 key，仅 build）
+        id: dvkey
+        if: inputs.mode == 'build'
+        shell: bash
+        run: |
+          set -euo pipefail
+          base_key="$(bash "${SCRIPT}" cache-key)"
+          if [ -z "${base_key}" ] || [ "$(printf '%s' "${base_key}" | wc -l)" -ne 0 ]; then
+            echo "::error::脚本 cache-key 输出异常（应为单行非空）：${base_key}"
+            exit 1
+          fi
+          key="${base_key}-meson${MESON_VERSION}-xcode${XCODE_VERSION}"
+          echo "cache key: ${key}" | tee .dv-build/logs/cache-key.log
+          echo "key=${key}" >> "${GITHUB_OUTPUT}"
+
+      - name: 恢复构建缓存（prefix + 源码；key 变 = 全量重编）
+        if: inputs.mode == 'build'
+        uses: actions/cache@v4
+        with:
+          path: |
+            .dv-build/prefix-iphoneos-arm64
+            .dv-build/src
+          key: ${{ steps.dvkey.outputs.key }}
+          # 不设 restore-keys：钉版/flags/工具变了不许拿旧 prefix 凑数。
+          # 日志目录不进 cache，避免旧日志冒充本次运行。
+
+      - name: 安装构建工具（仅 build；钉版与回显见文件头说明）
+        if: inputs.mode == 'build'
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            # meson：pip 钉版 ==1.13.0，装进独立 venv 避开系统/Homebrew
+            # python 的 externally-managed 限制；venv bin 写入 GITHUB_PATH
+            # 供后续 build step 使用，本 step 内手动 export 立即验证。
+            python3 --version
+            python3 -m venv "${RUNNER_TEMP}/dv-venv"
+            "${RUNNER_TEMP}/dv-venv/bin/python" -m pip --version
+            "${RUNNER_TEMP}/dv-venv/bin/python" -m pip install "meson==${MESON_VERSION}"
+            echo "${RUNNER_TEMP}/dv-venv/bin" >> "${GITHUB_PATH}"
+            export PATH="${RUNNER_TEMP}/dv-venv/bin:${PATH}"
+            echo "meson 实际版本：$(meson --version)（钉版 ${MESON_VERSION}）"
+            if [ "$(meson --version)" != "${MESON_VERSION}" ]; then
+              echo "::error::meson 版本与钉版不符，fail-fast。"
+              exit 1
+            fi
+
+            # ninja / pkg-config：brew 无通用钉版语法（见文件头），
+            # 安装后回显 brew 记录版本 + 二进制自报版本留证。
+            brew install ninja pkg-config
+            echo "brew 记录版本："
+            brew list --versions ninja pkg-config
+            echo "ninja 实际版本：$(ninja --version)"
+            echo "pkg-config 实际版本：$(pkg-config --version)"
+
+            # Rust：加 iOS target；工具链本体未钉，回显版本留证。
+            command -v rustup >/dev/null 2>&1 || {
+              echo "::error::runner 上缺 rustup，无法加 ${RUST_TARGET} target。"
+              exit 1
+            }
+            rustup target add "${RUST_TARGET}"
+            echo "已装 Rust targets："
+            rustup target list --installed
+            rustc --version
+            cargo --version
+
+            # cargo-c：--locked 只锁其依赖图，不锁本体版本（见文件头），
+            # 装后回显实际版本；首次验证通过后补 --version 钉本体。
+            cargo install cargo-c --locked
+            export PATH="${HOME}/.cargo/bin:${PATH}"
+            echo "cargo-c 实际版本："
+            cargo-cbuild --version || cargo cbuild --version
+            cargo --list | grep -E '^[[:space:]]*c(build|install)' || {
+              echo "::error::cargo-c 装完但 cargo --list 未见 cbuild/cinstall。"
+              exit 1
+            }
+          } 2>&1 | tee .dv-build/logs/tools.log
+
+      # 次级依赖说明：本 step 只说明 + 探查，永不失败。
+      # dry-run 到此为止不失败；build 时若未预置，下一步脚本 preflight
+      # 会 fail-fast —— 那是预期卡点，不是 workflow 坏了。
+      # 位置在 cache 恢复 + 工具安装之后，build 时探查的 prefix 才是真的；
+      # dry-run 时那两步被跳过，本 step 仍照常打印说明。
+      - name: 次级依赖说明（shaderc/libass 等未预置时 build 预期 fail-fast；dry-run 不失败）
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "次级依赖不在 spike 最小链构建范围内，须预先交叉编好预置进 prefix："
+            echo "  prefix = .dv-build/prefix-iphoneos-arm64"
+            echo "  需要 pkg-config 能找到：shaderc / vulkan / libass"
+            echo "  （shaderc 供 libplacebo 编 Vulkan shader；Vulkan headers + MoltenVK"
+            echo "    供 gpu-next/vulkan；libass 是 mpv 字幕硬依赖。版本钉版见脚本头部。）"
+            echo "当前 mode=${{ inputs.mode }}"
+            if command -v pkg-config >/dev/null 2>&1; then
+              for pc in shaderc vulkan libass; do
+                if PKG_CONFIG_PATH="${SORCE_DV_WORK}/prefix-iphoneos-arm64/lib/pkgconfig" \
+                     pkg-config --exists "${pc}" 2>/dev/null; then
+                  ver="$(PKG_CONFIG_PATH="${SORCE_DV_WORK}/prefix-iphoneos-arm64/lib/pkgconfig" pkg-config --modversion "${pc}")"
+                  echo "  [已预置] ${pc} ${ver}"
+                else
+                  echo "  [未预置] ${pc}（prefix 里 pkg-config 找不到）"
+                fi
+              done
+            else
+              echo "  （本机尚无 pkg-config：dry-run 不装工具属正常，未做探查）"
+            fi
+            if [ "${{ inputs.mode }}" = "build" ]; then
+              echo "::warning::build 模式：若上面有 [未预置]，下一步脚本 preflight 将 fail-fast 并报卡点，这是预期行为；先把次级依赖预置进 prefix（或经 cache 带入）再重跑，不要改脚本绕过检查。"
+            else
+              echo "dry-run 模式：次级依赖未预置不构成失败，本次到此不下载、不编译。"
+            fi
+          } 2>&1 | tee .dv-build/logs/secondary-deps.log
+
+      - name: 真编最小链 libdovi→libplacebo→ffmpeg→mpv（仅 build）
+        if: inputs.mode == 'build'
+        shell: bash
+        env:
+          SORCE_DV_BUILD: "1"
+        run: |
+          set -euo pipefail
+          # 脚本分阶段日志落 .dv-build/logs/；workflow 另 tee 一份总日志，
+          # 保证 preflight 阶段（脚本建日志目录之前）失败也有日志可传。
+          # 任一阶段失败 fail-fast，不继续后续阶段。
+          bash "${SCRIPT}" build 2>&1 | tee .dv-build/logs/build.log
+
+      - name: 上传构建日志（成功失败都传，dry-run 也传）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dv-spike-logs-${{ github.run_number }}-${{ github.run_attempt }}
+          path: .dv-build/logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: 上传 prefix 产物（仅 build 成功且显式勾选）
+        if: success() && inputs.mode == 'build' && inputs.upload_artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dv-spike-prefix-${{ github.run_number }}-${{ github.run_attempt }}
+          path: .dv-build/prefix-iphoneos-arm64/
+          if-no-files-found: error
+          retention-days: 14
