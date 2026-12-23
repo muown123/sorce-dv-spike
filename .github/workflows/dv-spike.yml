@@ -76,7 +76,7 @@ env:
 
 jobs:
   dv-spike:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - name: Checkout（独立 spike 仓；主仓库 Sorceplayer 勿用）
@@ -259,6 +259,15 @@ jobs:
               echo "dry-run 模式：次级依赖未预置不构成失败，本次到此不下载、不编译。"
             fi
           } 2>&1 | tee .dv-build/logs/secondary-deps.log
+
+      - name: 交叉编次级依赖 shaderc/libass（仅 build）
+        if: inputs.mode == 'build'
+        shell: bash
+        env:
+          SORCE_DV_BUILD: "1"
+        run: |
+          set -euo pipefail
+          bash "$(dirname "${SCRIPT}")/build-deps.sh" build 2>&1 | tee .dv-build/logs/deps.log
 
       - name: 真编最小链 libdovi→libplacebo→ffmpeg→mpv（仅 build）
         if: inputs.mode == 'build'
