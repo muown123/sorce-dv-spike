@@ -102,7 +102,7 @@ jobs:
           {
             echo "切换前默认 Xcode："
             xcode-select -p || true
-            timeout 60 xcodebuild -version || true
+            xcodebuild -version || true
             if [ ! -d "${XCODE_APP}" ]; then
               echo "::error::runner 上缺失 ${XCODE_APP}（macos-15 默认 Xcode 16.4，预期另装 26.3）。拒绝退回默认版本继续跑；先核对 runner 镜像的 Xcode 清单再改 pin。"
               ls -d /Applications/Xcode*.app 2>/dev/null || echo "（/Applications 下未见 Xcode*.app）"
@@ -111,7 +111,7 @@ jobs:
             sudo xcode-select -s "${XCODE_APP}"
             echo "切换后："
             xcode-select -p
-            VER="$(timeout 120 xcodebuild -version || echo timeout)"
+            VER="$(xcodebuild -version || echo timeout)"
             echo "$VER"
             case "${VER}" in
               "Xcode ${XCODE_VERSION}"*) ;;
