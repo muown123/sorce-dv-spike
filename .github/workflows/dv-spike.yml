@@ -76,7 +76,7 @@ env:
 
 jobs:
   dv-spike:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - name: Checkout（独立 spike 仓；主仓库 Sorceplayer 勿用）
