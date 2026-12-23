@@ -112,7 +112,7 @@ jobs:
             echo "切换后："
             xcode-select -p
             xcodebuild -version
-            if ! xcodebuild -version | head -n1 | grep -qx "Xcode ${XCODE_VERSION}"; then
+            if ! xcodebuild -version | grep -qx "Xcode ${XCODE_VERSION}"; then
               echo "::error::xcode-select 后版本不是 Xcode ${XCODE_VERSION}，fail-fast。"
               exit 1
             fi
