@@ -23,9 +23,12 @@
 #   build 预期 fail-fast —— 这是预期门，不是 workflow 坏了。
 #
 # 工具钉版现状（2026-12-23 核定）：
-#   - runner macos-15，默认 Xcode 16.4，镜像另装有 Xcode 26.3；
-#     本 workflow 显式 pin 到 26.3（见 pin step），缺失 fail-fast，
-#     不许悄悄退回默认 16.4 继续跑。
+#   - runner macos-15，默认 Xcode 16.4，镜像另装有 Xcode 26.x
+#     （具体小版本随镜像漂移：2026-12-23 实测某镜像只有
+#     26.0.1/26.1.1/26.2、写死 26.3 直接 7s 失败，见进度第六轮）；
+#     本 workflow 自动选镜像现有最高 26.x（见 pin step），
+#     无任何 26.x 时 fail-fast，不许悄悄退回默认 16.4 继续跑。
+#     实际选中的版本写入 GITHUB_ENV 供 cache key 使用。
 #   - meson==1.13.0（2026-12-20 PyPI 发布）经 pip 钉版装进独立 venv。
 #   - ninja / pkg-config 经 brew 安装：brew 无通用版本钉版语法
 #     （只有存在 versioned formula 时才能 formula@版本，ninja/pkg-config
@@ -67,9 +70,10 @@ env:
   SCRIPT: ./build-mpvkit-dv.sh
   # 构建目录与脚本默认一致（仓根 .dv-build）；cache / 日志路径与之对齐
   SORCE_DV_WORK: ${{ github.workspace }}/.dv-build
-  # Xcode pin：macos-15 默认 16.4，必须显式切到 26.3
-  XCODE_APP: /Applications/Xcode_26.3.app
-  XCODE_VERSION: "26.3"
+  # Xcode 选择：macos-15 默认 16.4，必须切到镜像现有最高 26.x
+  # （小版本随镜像漂移，不写死；pin step 选中后把实际版本
+  # 写入 GITHUB_ENV 的 XCODE_VERSION 供后续 cache key 使用）
+  XCODE_MAJOR: "26"
   # meson pin：PyPI 1.13.0（2026-12-20）
   MESON_VERSION: "1.13.0"
   RUST_TARGET: aarch64-apple-ios
@@ -95,7 +99,7 @@ jobs:
           echo "mode=${{ inputs.mode }}"
           echo "script=${SCRIPT}（仓根）workflow=.github/workflows/dv-spike.yml"
 
-      - name: Pin Xcode 26.3（缺失 fail-fast，不退回默认 16.4）
+      - name: 选 Xcode 最高 26.x（无 26.x 时 fail-fast，不退回默认 16.4）
         shell: bash
         run: |
           set -euo pipefail
@@ -103,24 +107,29 @@ jobs:
             echo "切换前默认 Xcode："
             xcode-select -p || true
             xcodebuild -version || true
-            if [ ! -d "${XCODE_APP}" ]; then
-              echo "::error::runner 上缺失 ${XCODE_APP}（macos-15 默认 Xcode 16.4，预期另装 26.3）。拒绝退回默认版本继续跑；先核对 runner 镜像的 Xcode 清单再改 pin。"
-              ls -d /Applications/Xcode*.app 2>/dev/null || echo "（/Applications 下未见 Xcode*.app）"
+            echo "镜像现有 Xcode 清单："
+            ls -d /Applications/Xcode*.app 2>/dev/null || echo "（/Applications 下未见 Xcode*.app）"
+            # 小版本随镜像漂移（写死 26.3 曾在只有 26.2 的镜像上
+            # 直接失败）：按版本号排序选现有最高 26.x。
+            XCODE_APP="$(ls -d /Applications/Xcode_${XCODE_MAJOR}*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -z "${XCODE_APP}" ] || [ ! -d "${XCODE_APP}" ]; then
+              echo "::error::runner 上无任何 Xcode ${XCODE_MAJOR}.x（macos-15 默认 Xcode 16.4）。拒绝退回默认版本继续跑；先核对 runner 镜像的 Xcode 清单。"
               exit 1
             fi
+            echo "选中：${XCODE_APP}"
             sudo xcode-select -s "${XCODE_APP}"
             echo "切换后："
             xcode-select -p
             VER="$(xcodebuild -version || echo timeout)"
             echo "$VER"
             case "${VER}" in
-              "Xcode ${XCODE_VERSION}"*) ;;
-              *) echo "::error::xcode-select 后版本不是 Xcode ${XCODE_VERSION}，fail-fast。"; exit 1 ;;
+              "Xcode ${XCODE_MAJOR}."*) ;;
+              *) echo "::error::xcode-select 后版本不是 Xcode ${XCODE_MAJOR}.x，fail-fast。"; exit 1 ;;
             esac
-            if false; then
-              echo "::error::xcode-select 后版本不是 Xcode ${XCODE_VERSION}，fail-fast。"
-              exit 1
-            fi
+            # 实际版本供后续 cache key 使用（key 须对应真实工具链）
+            XCODE_VERSION="$(printf '%s\n' "${VER}" | head -n 1 | awk '{print $2}')"
+            echo "XCODE_VERSION=${XCODE_VERSION}" >> "${GITHUB_ENV}"
+            echo "实际 Xcode 版本：${XCODE_VERSION}（已写入 GITHUB_ENV）"
             echo "iphoneos SDK：$(xcrun --sdk iphoneos --show-sdk-path)"
             echo "iphoneos SDK 版本：$(xcrun --sdk iphoneos --show-sdk-version)"
             uname -m
@@ -148,7 +157,7 @@ jobs:
           } 2>&1 | tee .dv-build/logs/plan.log
 
       # cache key 必须在 Xcode pin 之后生成：脚本 cache-key 内含
-      # xcodebuild 版本，切到 26.3 后 key 才对应该工具链。
+      # xcodebuild 版本，切到选中的 26.x 后 key 才对应该工具链。
       # 基础 key 由脚本生成（钉版/flags 的单一事实源，yml 不手写那部分）；
       # yml 只追加自己钉的工具版本（meson/Xcode），改 pin 即失效旧 cache。
       - name: 生成 cache key（脚本生成基础 key，仅 build）
