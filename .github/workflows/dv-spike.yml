@@ -286,6 +286,25 @@ jobs:
           bash "${SCRIPT}" cross-file "${SDK}" "${CLANG}" > .dv-build/work-iphoneos-arm64/ios-arm64-cross.ini || bash "${SCRIPT}" cross-file > .dv-build/work-iphoneos-arm64/ios-arm64-cross.ini
           bash "$(dirname "${SCRIPT}")/build-deps.sh" build 2>&1 | tee .dv-build/logs/deps.log
 
+      # PlaybackProfile.swift:5 no such module 'CoreMedia' 根源：
+      # swiftc 未带 iphoneos SDK（无 -sdk / SDKROOT 被交叉编译环境污染）。
+      # CoreMedia 在 iOS SDK 内，真编前先验模块可导入，错 SDK 立刻 fail-fast，
+      # 不烧完整条链才在宿主 Swift 文件上爆。
+      - name: 预检 Swift CoreMedia 模块（iphoneos SDK，仅 build）
+        if: inputs.mode == 'build'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+          echo "iphoneos SDK: ${SDK_PATH}"
+          test -d "${SDK_PATH}/System/Library/Frameworks/CoreMedia.framework"
+          printf 'import CoreMedia\nlet _ = CMTime.zero\n' > "${RUNNER_TEMP}/coremedia-check.swift"
+          xcrun --sdk iphoneos swiftc \
+            -sdk "${SDK_PATH}" \
+            -target arm64-apple-ios16.0 \
+            -typecheck "${RUNNER_TEMP}/coremedia-check.swift"
+          echo "CoreMedia import OK (iphoneos SDK)"
+
       - name: 真编最小链 libdovi→libplacebo→ffmpeg→mpv（仅 build）
         if: inputs.mode == 'build'
         shell: bash
