@@ -295,7 +295,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+          unset SDKROOT; SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
           echo "iphoneos SDK: ${SDK_PATH}"
           test -d "${SDK_PATH}/System/Library/Frameworks/CoreMedia.framework"
           printf 'import CoreMedia\nlet _ = CMTime.zero\n' > "${RUNNER_TEMP}/coremedia-check.swift"
