@@ -107,7 +107,7 @@ build_all() {
   clone_pinned "${LIBASS_REPO}" "${LIBASS_VERSION}" "${EXPECTED_LIBASS_COMMIT}" "${SRC}/libass"
   # libass 上游为 autotools；若该 tag 无 meson.build，真编日志会暴露，
   # 届时改 autotools 交叉（--host=aarch64-apple-darwin）不许静默跳过。
-  meson_build "${SRC}/libass" libass -Dfontconfig=disabled -Dcoretext=enabled
+  meson_build "${SRC}/libass" libass -Dfontconfig=disabled -Dcoretext=enabled -Dasm=disabled
 
   clone_pinned "${SHADERC_REPO}" "${SHADERC_VERSION}" "${EXPECTED_SHADERC_COMMIT}" "${SRC}/shaderc"
   # shaderc 子依赖（glslang/SPIRV-Tools/SPIRV-Headers）由其官方脚本同步，
