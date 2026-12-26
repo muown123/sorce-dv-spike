@@ -274,6 +274,20 @@ jobs:
             fi
           } 2>&1 | tee .dv-build/logs/secondary-deps.log
 
+      # meson cross-file 前置：build-deps.sh 的 meson_build 读取 .dv-build/ios-arm64-cross.ini，
+      # 须在交叉编次级依赖前生成到该路径（此前误写 work-iphoneos-arm64 子目录）。
+      - name: 生成 meson cross-file（dv 前置，仅 build）
+        if: ${{ inputs.mode == 'build' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .dv-build
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          CLANG="$(xcrun --sdk iphoneos --find clang)"
+          bash "${SCRIPT}" cross-file "${SDK}" "${CLANG}" > .dv-build/ios-arm64-cross.ini
+          test -s .dv-build/ios-arm64-cross.ini
+          cat .dv-build/ios-arm64-cross.ini
+
       - name: 交叉编次级依赖 shaderc/libass（仅 build）
         if: inputs.mode == 'build'
         shell: bash
@@ -281,9 +295,9 @@ jobs:
           SORCE_DV_BUILD: "1"
         run: |
           set -euo pipefail
-          mkdir -p .dv-build/work-iphoneos-arm64
+          mkdir -p .dv-build
           SDK="$(xcrun --sdk iphoneos --show-sdk-path)"; CLANG="$(xcrun --sdk iphoneos -f clang)"
-          bash "${SCRIPT}" cross-file "${SDK}" "${CLANG}" > .dv-build/work-iphoneos-arm64/ios-arm64-cross.ini || bash "${SCRIPT}" cross-file > .dv-build/work-iphoneos-arm64/ios-arm64-cross.ini
+          bash "${SCRIPT}" cross-file "${SDK}" "${CLANG}" > .dv-build/ios-arm64-cross.ini || bash "${SCRIPT}" cross-file > .dv-build/ios-arm64-cross.ini
           bash "$(dirname "${SCRIPT}")/build-deps.sh" build 2>&1 | tee .dv-build/logs/deps.log
 
       # PlaybackProfile.swift:5 no such module 'CoreMedia' 根源：
