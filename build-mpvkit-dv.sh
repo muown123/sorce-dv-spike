@@ -461,6 +461,7 @@ build_libplacebo() {
   fetch_git "libplacebo" "${LIBPLACEBO_REPO}" "${LIBPLACEBO_TAG}" "${EXPECTED_LIBPLACEBO_COMMIT}"
   # libplacebo 有 meson subproject 依赖时需 --wrap-mode 定策略；
   # 默认 wrap 可能联网拉取，CI 上要么预置要么显式允许 —— 真编时看 setup 日志定。
+  rm -rf "${WORK}/build-libplacebo"
   run_logged libplacebo-setup meson setup "${WORK}/build-libplacebo" "${SRC}/libplacebo" \
     --cross-file "${CROSS_FILE}" --prefix "${PREFIX}" "${LIBPLACEBO_FLAGS[@]}"
   run_logged libplacebo-compile meson compile -C "${WORK}/build-libplacebo"
@@ -490,6 +491,7 @@ build_mpv() {
   assert_lgpl_or_die "${MPV_FLAGS[*]}"
   fetch_git "mpv" "${MPV_REPO}" "${MPV_TAG}" "${EXPECTED_MPV_COMMIT}"
   PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig" \
+    rm -rf "${WORK}/build-mpv"
     run_logged mpv-setup meson setup "${WORK}/build-mpv" "${SRC}/mpv" \
       --cross-file "${CROSS_FILE}" --prefix "${PREFIX}" "${MPV_FLAGS[@]}"
   run_logged mpv-compile meson compile -C "${WORK}/build-mpv"
@@ -787,7 +789,7 @@ main() {
   case "${cmd}" in
     plan|dry-run) print_plan ;;
     cache-key) cache_key ;;
-    cross-file) print_cross_file ;;
+    cross-file) print_cross_file "${2:-}" "${3:-}" ;;  # 必须透传 SDK/CLANG，否则生成占位符 cross-file
     host-skeleton) print_host_skeleton ;;
     self-test) self_test ;;
     build)

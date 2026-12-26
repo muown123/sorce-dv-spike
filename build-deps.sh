@@ -77,6 +77,7 @@ meson_build() {  # $1 srcdir $2 name; 其余为 meson setup 额外参数
   # 缺失时 fail-fast，不在此另造一份免得两处漂移。
   [ -f "${WORK}/ios-${ARCH}-cross.ini" ] \
     || die "缺 meson cross-file，先跑 build-mpvkit-dv.sh 的真编前置生成步骤"
+  rm -rf "${bdir}"
   meson setup "${bdir}" "${src}" --cross-file "${WORK}/ios-${ARCH}-cross.ini" \
     --prefix "${PREFIX}" --buildtype=release --default-library=shared \
     -Ddefault_library=shared "$@" || die "meson setup 失败 ${name}，看日志改 option 不许猜"
