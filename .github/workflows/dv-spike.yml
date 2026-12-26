@@ -198,7 +198,7 @@ jobs:
             python3 --version
             python3 -m venv "${RUNNER_TEMP}/dv-venv"
             "${RUNNER_TEMP}/dv-venv/bin/python" -m pip --version
-            "${RUNNER_TEMP}/dv-venv/bin/python" -m pip install "meson==${MESON_VERSION}"
+            "${RUNNER_TEMP}/dv-venv/bin/python" -m pip install "meson==${MESON_VERSION}" jinja2
             echo "${RUNNER_TEMP}/dv-venv/bin" >> "${GITHUB_PATH}"
             export PATH="${RUNNER_TEMP}/dv-venv/bin:${PATH}"
             echo "meson 实际版本：$(meson --version)（钉版 ${MESON_VERSION}）"
