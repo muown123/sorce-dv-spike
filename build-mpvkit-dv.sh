@@ -166,7 +166,7 @@ LIBPLACEBO_FLAGS=(
   -Dshaderc=enabled
   -Dlcms=disabled
   -Dglslang=disabled
-  -Ddemos=false
+  -Ddemos=false -Dopengl=disabled
   -Dtests=false
   # spike 最小化：lcms 先关（色彩管理非 FEL 链必需），集成阶段再开。
 )
