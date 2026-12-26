@@ -19,21 +19,42 @@ jobs:
           // swift-tools-version: 6.4
           import PackageDescription
           let package = Package(
-              name: "AetherTrial",
-              platforms: [.iOS("17.4")],
-              products: [
-                  .library(name: "AetherTrial", targets: ["AetherTrial"])
-              ],
-              dependencies: [
-                  .package(url: "https://github.com/superuser404notfound/AetherEngine", exact: "7.85.0", traits: ["DolbyVisionFelCurves"])
-              ],
-              targets: [
-                  .target(name: "AetherTrial", dependencies: [.product(name: "AetherEngine", package: "AetherEngine")])
-              ]
+            name: "AetherTrial",
+            platforms: [.iOS("17.4")],
+            products: [
+              .library(name: "AetherTrial", type: .dynamic, targets: ["AetherTrial"])
+            ],
+            dependencies: [
+              .package(url: "https://github.com/superuser404notfound/AetherEngine", exact: "7.85.0", traits: ["DolbyVisionFelCurves"])
+            ],
+            targets: [
+              .target(name: "AetherTrial", dependencies: [.product(name: "AetherEngine", package: "AetherEngine")])
+            ]
           )
           EOF
           mkdir -p Sources/AetherTrial
-          echo 'import AetherEngine' > Sources/AetherTrial/AetherTrial.swift
+          echo '@_exported import AetherEngine' > Sources/AetherTrial/AetherTrial.swift
           swift package resolve
           xcodebuild -list
-          xcodebuild -scheme AetherTrial -destination 'generic/platform=iOS' build
+          xcodebuild -scheme AetherTrial -configuration Release -destination 'generic/platform=iOS' -derivedDataPath /tmp/aether-trial/DerivedData CODE_SIGNING_ALLOWED=NO build
+      - name: Package framework artifact
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/aether-framework-artifact
+          find /tmp/aether-trial/DerivedData/Build/Products -maxdepth 2 -type d -name '*.framework' -print
+          count=0
+          while IFS= read -r -d '' framework; do
+            name="$(basename "$framework")"
+            ditto -c -k --sequesterRsrc --keepParent "$framework" "/tmp/aether-framework-artifact/${name}.zip"
+            count=$((count + 1))
+          done < <(find /tmp/aether-trial/DerivedData/Build/Products -maxdepth 2 -type d -name '*.framework' -print0)
+          test "$count" -gt 0
+          ls -lh /tmp/aether-framework-artifact
+          shasum -a 256 /tmp/aether-framework-artifact/*.zip | tee /tmp/aether-framework-artifact/SHA256SUMS.txt
+      - name: Upload framework artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aether-framework
+          path: /tmp/aether-framework-artifact/
+          if-no-files-found: error
+          retention-days: 14
