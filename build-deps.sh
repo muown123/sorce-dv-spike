@@ -101,7 +101,7 @@ build_all() {
     -Dharfbuzz=disabled -Dpng=disabled -Dzlib=disabled
 
   clone_pinned "${HARFBUZZ_REPO}" "${HARFBUZZ_VERSION}" "${EXPECTED_HARFBUZZ_COMMIT}" "${SRC}/harfbuzz"
-  meson_build "${SRC}/harfbuzz" harfbuzz -Dfreetype=enabled -Dglib=disabled \
+  meson_build "${SRC}/harfbuzz" harfbuzz -Dfreetype=enabled -Dglib=disabled -Dgobject=disabled \
     -Dcairo=disabled -Dtests=disabled -Ddocs=disabled -Dutilities=disabled
 
   clone_pinned "${LIBASS_REPO}" "${LIBASS_VERSION}" "${EXPECTED_LIBASS_COMMIT}" "${SRC}/libass"
