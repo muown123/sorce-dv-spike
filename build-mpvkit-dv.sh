@@ -409,7 +409,7 @@ Cflags: -I\${includedir}
 EOF
   PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig" pkg-config --exists vulkan \
     || die "vulkan.pc 已写但 pkg-config 找不到 vulkan（${PREFIX}/lib/pkgconfig/vulkan.pc）"
-  log "vulkan.pc 就绪: version=$(PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig" pkg-config --modversion vulkan) 形态=${link_form}（待真编核）"
+  # libplacebo vulkan 代码生成需要 registry/vk.xml（MoltenVK 包未必带）   mkdir -p "${PREFIX}/share/vulkan/registry"   vk_xml="$(find "${extract}" -name vk.xml -print -quit)"   if [ -n "${vk_xml}" ]; then     cp "${vk_xml}" "${PREFIX}/share/vulkan/registry/vk.xml"   else     curl -fsSL -o "${PREFIX}/share/vulkan/registry/vk.xml" "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/v${VULKAN_HEADERS_VERSION}/registry/vk.xml"   fi   log "vk.xml 已装: ${PREFIX}/share/vulkan/registry/vk.xml"   log "vulkan.pc 就绪: version=$(PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig" pkg-config --modversion vulkan) 形态=${link_form}（待真编核）"
 }
 
 # ------------------------------------------------------------- 前置检查 ----
