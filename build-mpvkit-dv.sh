@@ -239,7 +239,7 @@ pkg_config_path = ['${PREFIX}/lib/pkgconfig']
 
 [properties]
 needs_exe_wrapper = true
-sys_root = '${sdk_path}'
+sys_root = '/'
 
 [host_machine]
 system = 'ios'
