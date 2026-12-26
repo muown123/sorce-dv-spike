@@ -62,7 +62,7 @@ permissions:
 
 # 同一时间只跑一个 spike，避免两份 cache 互相覆盖；不自动取消正在真编的
 concurrency:
-  group: sorce-dv-spike
+  group: sorce-dv-spike-macos26
   cancel-in-progress: false
 
 env:
@@ -80,7 +80,7 @@ env:
 
 jobs:
   dv-spike:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - name: Checkout（独立 spike 仓；主仓库 Sorceplayer 勿用）
